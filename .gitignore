@@ -24,3 +24,9 @@ body.json
 # Testy Playwright (raporty i wyniki z uruchomień)
 playwright-report/
 test-results/
+
+# Pliki tymczasowe i systemowe
+*.tmp
+*.log
+.DS_Store
+Thumbs.db

@@ -1,23 +1,38 @@
-flowchart LR
-  U(["Użytkownik / przeglądarka"]) -- "HTTP 80" --> WEB
-  subgraph VPC["AWS VPC fitbook-vpc 10.0.0.0/16"]
-    subgraph PUB["Public Subnet 10.0.1.0/24"]
-      WEB["ec2-web<br/>React + Nginx<br/>warstwa dostępowa"]
+flowchart TD
+  U(["Użytkownik"]) -- "HTTPS 443" --> CF["CloudFront<br/>HTTP → HTTPS"]
+  GH["GitHub Actions<br/>CI/CD"]
+
+  subgraph AWS["AWS eu-central-1"]
+    CF -- "HTTP 80" --> WEB
+    subgraph VPC["VPC 10.0.0.0/16"]
+      subgraph PUB["Public 10.0.1.0/24"]
+        WEB["ec2-web<br/>Nginx + React<br/>SG: web"]
+        NAT["NAT<br/>Gateway"]
+      end
+      subgraph PRIVA["Private app 10.0.2.0/24"]
+        API["ec2-app<br/>Django + DRF<br/>SG: app"]
+      end
+      subgraph PRIVB["Private db (2 AZ)"]
+        DB[("RDS PostgreSQL 16<br/>10.0.3.0/24<br/>10.0.13.0/24<br/>SG: db")]
+      end
     end
-    subgraph PRIVA["Private Subnet A 10.0.2.0/24"]
-      API["ec2-app<br/>Django + DRF + gunicorn<br/>warstwa logiki"]
-    end
-    subgraph PRIVB["Private Subnet db (2 AZ)"]
-      DB[("Amazon RDS<br/>PostgreSQL 16<br/>10.0.3.0/24 i 10.0.13.0/24<br/>warstwa danych")]
-    end
+    ECR[("ECR<br/>obrazy")]
+    CW["CloudWatch<br/>logi, metryki"]
+    SM["Secrets<br/>Manager"]
   end
-  WEB -- "HTTP 8080 (/api)" --> API
-  API -- "TCP 5432 (SQL)" --> DB
+
+  WEB -- "HTTP 8080 /api" --> API
+  API -- "TCP 5432" --> DB
+  API -- "logi" --> CW
+  DB -- "logi" --> CW
+  API -. "sekrety" .-> SM
+  API --> NAT
+  GH -- "push" --> ECR
+  ECR -. "pull" .-> WEB
+  ECR -. "pull" .-> API
+
+  style AWS fill:#fafafa,stroke:#999
   style VPC fill:#fdf0ff,stroke:#d36bf0
   style PUB fill:#effcf8,stroke:#2ec4a0
   style PRIVA fill:#fff5ea,stroke:#f09a3e
   style PRIVB fill:#effcff,stroke:#2bc4e0
-  style WEB fill:#ffffff,stroke:#222
-  style API fill:#ffffff,stroke:#222
-  style DB fill:#ffffff,stroke:#222
-  style U fill:#ffffff,stroke:#222

@@ -1,5 +1,16 @@
 # FitBook
 
+[![CI & Security Scan](https://github.com/M1lachite/fitbook/actions/workflows/ci.yml/badge.svg)](https://github.com/M1lachite/fitbook/actions/workflows/ci.yml)
+[![Deploy to AWS](https://github.com/M1lachite/fitbook/actions/workflows/deploy.yml/badge.svg)](https://github.com/M1lachite/fitbook/actions/workflows/deploy.yml)
+![Cloud](https://img.shields.io/badge/cloud-AWS-FF9900?logo=amazonaws)
+![Release](https://img.shields.io/github/v/release/M1lachite/fitbook?include_prereleases)
+![License](https://img.shields.io/github/license/M1lachite/fitbook)
+
+**Wersja produkcyjna (Live URL):** https://dm74ovqx00hsg.cloudfront.net </br>
+**Health check:** https://dm74ovqx00hsg.cloudfront.net/api/health/
+
+> Środowisko AWS jest stawiane na czas prezentacji i usuwane po testach ze względu na koszty (NAT Gateway). Aktualny adres wypisuje `terraform output cloudfront_domain` (szczegóły w sekcji „Wdrożenie”).
+
 ## O projekcie
 FitBook to aplikacja webowa do rezerwacji zajęć fitness. Klienci przeglądają grafik zajęć, następnie się na nie zapisują, mogą również zarządzać swoimi rezerwacjami.  Instruktor lub recepcja tworzy zajęcia, ustala limity miejsc i widzi listę uczestników. Administrator może wszystko, w tym zarządzać rolami użytkowników. Aplikacja działa w architekturze 3-warstwowej w chmurze AWS.
 
@@ -14,6 +25,8 @@ Projekt realizowany jest w 4-osobowym zespole w ramach przedmiotu „Projekt zes
 | Backend | Konrad Leśny | @Albako |
 | DBA | Karolina Wasilewska | @KWas866 |
 
+Project Managerem zespołu jest Krzysztof Okołotowicz: prowadzi tablicę GitHub Projects (Fitbook_board), przydziela zadania, przegląda i merguje pull requesty, odpowiada też za infrastrukturę i pipeline CI/CD.
+
 ## Technologie
 
 - Chmura: AWS
@@ -24,9 +37,65 @@ Projekt realizowany jest w 4-osobowym zespole w ramach przedmiotu „Projekt zes
 - Monitoring i koszty: Amazon CloudWatch (logi, metryki, dashboard), AWS Budgets
 - Konteneryzacja: Docker, Docker Compose
 
+## Szybki start (lokalnie, ok. 5 minut)
+
+Wymagane: Git i Docker (z Docker Compose).
+
+```
+git clone https://github.com/M1lachite/fitbook.git
+cd fitbook
+cp .env.example .env          # Windows: copy .env.example .env
+# w .env uzupełnij DJANGO_SECRET_KEY i DB_PASSWORD
+docker compose up --build -d
+docker compose exec backend python manage.py createsuperuser
+```
+
+Frontend: http://localhost:8080, API: http://localhost:8001/api/, health check: http://localhost:8001/api/health/. Szczegółowy opis (w tym tryb deweloperski bez Dockera) jest w sekcji „Instrukcja uruchomienia projektu”.
+
 ## Architektura
 
-![Architektura 3-tier](docs/architecture_update.png)
+Ostateczny diagram architektury chmurowej (źródło także w `docs/struktura.mmd`, GitHub renderuje go automatycznie):
+
+```mermaid
+flowchart TD
+  U(["Użytkownik"]) -- "HTTPS 443" --> CF["CloudFront<br/>HTTP → HTTPS"]
+  GH["GitHub Actions<br/>CI/CD"]
+
+  subgraph AWS["AWS eu-central-1"]
+    CF -- "HTTP 80" --> WEB
+    subgraph VPC["VPC 10.0.0.0/16"]
+      subgraph PUB["Public 10.0.1.0/24"]
+        WEB["ec2-web<br/>Nginx + React<br/>SG: web"]
+        NAT["NAT<br/>Gateway"]
+      end
+      subgraph PRIVA["Private app 10.0.2.0/24"]
+        API["ec2-app<br/>Django + DRF<br/>SG: app"]
+      end
+      subgraph PRIVB["Private db (2 AZ)"]
+        DB[("RDS PostgreSQL 16<br/>10.0.3.0/24<br/>10.0.13.0/24<br/>SG: db")]
+      end
+    end
+    ECR[("ECR<br/>obrazy")]
+    CW["CloudWatch<br/>logi, metryki"]
+    SM["Secrets<br/>Manager"]
+  end
+
+  WEB -- "HTTP 8080 /api" --> API
+  API -- "TCP 5432" --> DB
+  API -- "logi" --> CW
+  DB -- "logi" --> CW
+  API -. "sekrety" .-> SM
+  API --> NAT
+  GH -- "push" --> ECR
+  ECR -. "pull" .-> WEB
+  ECR -. "pull" .-> API
+
+  style AWS fill:#fafafa,stroke:#999
+  style VPC fill:#fdf0ff,stroke:#d36bf0
+  style PUB fill:#effcf8,stroke:#2ec4a0
+  style PRIVA fill:#fff5ea,stroke:#f09a3e
+  style PRIVB fill:#effcff,stroke:#2bc4e0
+```
 
 Przepływ danych:
 
@@ -47,9 +116,8 @@ fitbook/
 ├── LICENSE                   # Licencja projektu
 ├── README.md                 # Główna dokumentacja projektu
 ├── docs/                     # Dokumentacja projektowa, diagramy i schematy
-│   ├── architecture.png          #   wcześniejsza wersja schematu architektury
-│   ├── architecture_update.png   #   aktualny schemat architektury (używany w README)
-│   └── struktura.mmd             #   źródło aktualnego schematu (Mermaid)
+│   ├── architecture_update.png   #   schemat architektury 3-tier w formie obrazu
+│   └── struktura.mmd             #   źródło ostatecznego diagramu architektury (Mermaid, osadzony w README)
 │
 ├── backend/                  # Warstwa logiki (Django + Django REST Framework)
 │   ├── config/               # Konfiguracja projektu (settings, główne adresy URL)
@@ -126,7 +194,7 @@ Dane poufne są wyłącznie w zmiennych środowiskowych. Plik `.env` jest w `.gi
 ## Instrukcja uruchomienia projektu:
 ## Uruchomienie lokalne (Docker Compose)
 
-Wymagane oprogramownaie: Docker i Git.
+Wymagane oprogramowanie: Docker i Git.
 
 ```
 git clone https://github.com/M1lachite/fitbook.git
@@ -198,7 +266,15 @@ Rejestracja zawsze tworzy konto klienta. Zmiana roli na instruktora lub administ
 
 ## Dokumentacja REST API
 
-Wszystkie zasoby są dostępne pod prefiksem `/api`. Endpointy chronione wymagają nagłówka `Authorization: Bearer <token_access>`. Dostęp „Zalogowany" oznacza każde konto po zalogowaniu użytkownika, niezależnie od roli.
+Wszystkie zasoby są dostępne pod prefiksem `/api` (lokalnie `http://localhost:8001/api/`, w chmurze `https://<domena-cloudfront>/api/`). Adresy podajemy z ukośnikiem na końcu.
+
+**Autoryzacja (JWT):**
+
+1. `POST /api/auth/login/` z `username` i `password` zwraca parę tokenów: `access` (krótko ważny) i `refresh`.
+2. Endpointy chronione wymagają nagłówka `Authorization: Bearer <token_access>`.
+3. Po wygaśnięciu tokenu access nowy uzyskuje się przez `POST /api/auth/refresh/` z polem `refresh`.
+
+Dane wysyłamy jako JSON z nagłówkiem `Content-Type: application/json`. Dostęp „Zalogowany" oznacza każde konto po zalogowaniu użytkownika, niezależnie od roli.
 
 | Metoda | Endpoint | Dostęp | Opis                                                  | Kody statusu |
 |---|---|---|-------------------------------------------------------|---|
@@ -219,6 +295,24 @@ Wszystkie zasoby są dostępne pod prefiksem `/api`. Endpointy chronione wymagaj
 | GET | `/api/users/` | Admin | Lista wszystkich kont użytkowników                    | 200, 401, 403 |
 | PATCH | `/api/users/{id}/` | Admin | Zmiana roli wybranego użytkownika                     | 200, 400, 401, 403, 404 |
 | GET | `/api/health/` | Publiczny | Sprawdzenie, czy backend działa i ma połączenie z bazą (status UP / DOWN) | 200, 500 |
+
+### Wymagane parametry
+
+| Endpoint | Parametry |
+|---|---|
+| `POST /api/auth/register/` | body: `username`, `email`, `first_name`, `last_name`, `password` (wszystkie wymagane, hasło sprawdzane walidatorami Django) |
+| `POST /api/auth/login/` | body: `username`, `password` |
+| `POST /api/auth/refresh/` | body: `refresh` |
+| `GET /api/classes/` | query (opcjonalne): `from`, `to` w formacie `RRRR-MM-DD`, `instructor` (bez rozróżniania wielkości liter) |
+| `POST`/`PUT /api/classes/` | body: `title` (maks. 100 znaków), `instructor` (maks. 100), `start_time` (ISO 8601, nie w przeszłości), `capacity` (≥ 1); opcjonalnie `description` |
+| `POST /api/bookings/` | body: `fitness_class` (id zajęć) |
+| `PATCH /api/users/{id}/` | body: `role` (`CLIENT`, `INSTRUCTOR` lub `ADMIN`) |
+
+Przykład wywołania chronionego endpointu:
+
+```
+curl -H "Authorization: Bearer <token_access>" http://localhost:8001/api/bookings/
+```
 
 ### Kody odpowiedzi
 
