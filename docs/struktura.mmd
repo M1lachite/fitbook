@@ -1,23 +1,38 @@
-flowchart LR
-  U(["Użytkownik / przeglądarka"]) -- "HTTP 80" --> WEB
-  subgraph VPC["AWS VPC fitbook-vpc 10.0.0.0/16"]
-    subgraph PUB["Public Subnet 10.0.1.0/24"]
-      WEB["ec2-web<br/>React + Nginx<br/>warstwa dostępowa"]
+flowchart TD
+  U(["Użytkownik / przeglądarka"]) -- "HTTPS 443<br/>(HTTP 80 → 301 na HTTPS)" --> CF["Amazon CloudFront<br/>certyfikat *.cloudfront.net"]
+  GH["GitHub Actions<br/>CI: Gitleaks, Trivy, build<br/>CD: OIDC, SSM, Playwright"]
+
+  subgraph AWS["AWS eu-central-1"]
+    CF -- "HTTP 80" --> WEB
+    subgraph VPC["VPC fitbook-vpc 10.0.0.0/16"]
+      subgraph PUB["Public Subnet web 10.0.1.0/24"]
+        WEB["ec2-web (t3.micro)<br/>Nginx + React<br/>SG: fitbook-web-sg"]
+        NAT["NAT Gateway"]
+      end
+      subgraph PRIVA["Private Subnet app 10.0.2.0/24"]
+        API["ec2-app (t3.micro)<br/>Django + DRF + gunicorn<br/>SG: fitbook-app-sg"]
+      end
+      subgraph PRIVB["Private Subnet db 10.0.3.0/24 + 10.0.13.0/24"]
+        DB[("Amazon RDS<br/>PostgreSQL 16 db.t4g.micro<br/>SG: fitbook-db-sg")]
+      end
     end
-    subgraph PRIVA["Private Subnet A 10.0.2.0/24"]
-      API["ec2-app<br/>Django + DRF + gunicorn<br/>warstwa logiki"]
-    end
-    subgraph PRIVB["Private Subnet db (2 AZ)"]
-      DB[("Amazon RDS<br/>PostgreSQL 16<br/>10.0.3.0/24 i 10.0.13.0/24<br/>warstwa danych")]
-    end
+    ECR[("Amazon ECR<br/>obrazy Docker")]
+    CW["Amazon CloudWatch<br/>logi, metryki, dashboard"]
+    SM["AWS Secrets Manager<br/>hasło bazy, DJANGO_SECRET_KEY"]
   end
+
   WEB -- "HTTP 8080 (/api)" --> API
   API -- "TCP 5432 (SQL)" --> DB
+  API -- "logi awslogs, metryka RAM" --> CW
+  DB -- "logi PostgreSQL" --> CW
+  API -. "odczyt sekretów przy wdrożeniu" .-> SM
+  API -- "ruch wychodzący" --> NAT
+  GH -- "docker push" --> ECR
+  ECR -. "docker pull" .-> WEB
+  ECR -. "docker pull" .-> API
+
+  style AWS fill:#fafafa,stroke:#999
   style VPC fill:#fdf0ff,stroke:#d36bf0
   style PUB fill:#effcf8,stroke:#2ec4a0
   style PRIVA fill:#fff5ea,stroke:#f09a3e
   style PRIVB fill:#effcff,stroke:#2bc4e0
-  style WEB fill:#ffffff,stroke:#222
-  style API fill:#ffffff,stroke:#222
-  style DB fill:#ffffff,stroke:#222
-  style U fill:#ffffff,stroke:#222
