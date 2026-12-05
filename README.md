@@ -6,7 +6,7 @@
 ![Release](https://img.shields.io/github/v/release/M1lachite/fitbook?include_prereleases)
 ![License](https://img.shields.io/github/license/M1lachite/fitbook)
 
-**Wersja produkcyjna (Live URL):** https://dm74ovqx00hsg.cloudfront.net </br>
+**Wersja produkcyjna (Live URL):** https://d1yd4cxkashf6l.cloudfront.net/ </br>
 **Health check:** https://dm74ovqx00hsg.cloudfront.net/api/health/
 
 > Środowisko AWS jest stawiane na czas prezentacji i usuwane po testach ze względu na koszty (NAT Gateway). Aktualny adres wypisuje `terraform output cloudfront_domain` (szczegóły w sekcji „Wdrożenie”).
